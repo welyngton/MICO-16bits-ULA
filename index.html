@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="description" content="Simulador da ULA de 16 bits do processador MICO16, em TypeScript, rodando 100% no navegador." />
+    <meta name="theme-color" content="#0d0f12" />
+    <link rel="icon" href="./icon.svg" type="image/svg+xml" />
+    <link rel="manifest" href="./manifest.webmanifest" />
+    <title>MICO16 · ULA 16 bits</title>
+  </head>
+  <body>
+    <header class="top">
+      <div class="brand">
+        <span class="chip" aria-hidden="true"></span>
+        <div>
+          <h1>MICO16 <span>ULA 16 bits</span></h1>
+          <p>Simulador em TypeScript, 100% no navegador</p>
+        </div>
+      </div>
+      <nav class="tabs" role="tablist" aria-label="Modo">
+        <button role="tab" id="tab-alu" aria-selected="true" aria-controls="panel-alu">ULA</button>
+        <button role="tab" id="tab-dp" aria-selected="false" aria-controls="panel-dp">Caminho de dados</button>
+      </nav>
+      <div class="tools">
+        <button id="btn-sound" class="ghost" aria-pressed="false" title="Som de clique">🔇 Som</button>
+        <button id="btn-share" class="ghost" title="Copiar link com o estado atual">🔗 Compartilhar</button>
+      </div>
+    </header>
+
+    <main>
+      <!-- ===================== ULA ===================== -->
+      <section id="panel-alu" role="tabpanel" aria-labelledby="tab-alu">
+        <div class="grid-inputs">
+          <word-input id="in-a" label="Operando A"></word-input>
+          <word-input id="in-b" label="Operando B"></word-input>
+        </div>
+
+        <div class="card ops">
+          <div class="ops-head">
+            <h2>Operação <small>ctrlULA</small></h2>
+            <code id="ctrl-bits" class="ctrl">000</code>
+          </div>
+          <div id="op-buttons" class="op-buttons" role="radiogroup" aria-label="Operação da ULA"></div>
+          <p id="op-desc" class="desc"></p>
+          <div class="exec">
+            <label class="switch"><input type="checkbox" id="live" checked /> <span>Ao vivo</span></label>
+            <button id="btn-exec" class="primary">Executar <kbd>Enter</kbd></button>
+          </div>
+        </div>
+
+        <div class="card display" aria-live="polite">
+          <div class="display-head">
+            <h2>Resultado R</h2>
+            <p id="expr" class="expr"></p>
+          </div>
+          <div class="segs">
+            <seven-seg id="seg-hex" digits="4" label="Hexadecimal" color="vermelho"></seven-seg>
+            <seven-seg id="seg-sdec" digits="6" label="Decimal com sinal" color="verde"></seven-seg>
+            <seven-seg id="seg-dec" digits="5" label="Decimal sem sinal" color="ambar"></seven-seg>
+          </div>
+          <led-row id="leds-r" bits="16" color="#ff3b30"></led-row>
+          <div class="flags">
+            <div>
+              <h3>Status S</h3>
+              <led-row id="leds-flags" bits="4" labels="N,Z,P,O" color="#39ff6a"></led-row>
+            </div>
+            <div>
+              <h3>Carry out</h3>
+              <led-row id="leds-cout" bits="1" labels="C16" color="#3ad7ff"></led-row>
+            </div>
+            <div class="carries">
+              <h3>Cadeia de carries (CLA)</h3>
+              <led-row id="leds-carry" bits="16" color="#3ad7ff"></led-row>
+            </div>
+          </div>
+        </div>
+
+        <div class="card history">
+          <div class="display-head">
+            <h2>Histórico</h2>
+            <div class="row-gap">
+              <button id="btn-copy-hist" class="ghost">Copiar</button>
+              <button id="btn-clear-hist" class="ghost">Limpar</button>
+            </div>
+          </div>
+          <ol id="hist"></ol>
+        </div>
+      </section>
+
+      <!-- ===================== DATAPATH ===================== -->
+      <section id="panel-dp" role="tabpanel" aria-labelledby="tab-dp" hidden>
+        <p class="lead">
+          Caminho de dados original do MICO16: 12 registradores, mux SelB (registrador ou imediato de 5 bits com
+          extensão de sinal), ULA e registrador de status. A cada <b>Clock ↑</b> o resultado R é gravado em RegDst
+          (se LoadReg) e as flags vão para o REGSTAT.
+        </p>
+        <div class="dp-grid">
+          <div class="card">
+            <h2>Sinais de controle</h2>
+            <div class="signals">
+              <label>RegA <select id="sig-rega"></select></label>
+              <label>RegB <select id="sig-regb"></select></label>
+              <label>RegDst <select id="sig-regdst"></select></label>
+              <label>ctrlULA <select id="sig-ctrl"></select></label>
+              <label class="switch"><input type="checkbox" id="sig-selimm" checked /> <span>SelB = Imediato</span></label>
+              <label class="switch"><input type="checkbox" id="sig-load" checked /> <span>LoadReg</span></label>
+            </div>
+            <word-input id="sig-imm" bits="5" label="Imm5 (com extensão de sinal)"></word-input>
+            <div class="exec">
+              <button id="dp-reset" class="ghost">Reset</button>
+              <button id="dp-clock" class="primary">Clock ↑ <kbd>Espaço</kbd></button>
+            </div>
+          </div>
+
+          <div class="card">
+            <h2>Barramentos</h2>
+            <div class="buses">
+              <div><span>DataOutBusA</span><code id="bus-a"></code></div>
+              <div><span>B (após mux)</span><code id="bus-b"></code></div>
+              <div><span>Imm16</span><code id="bus-imm"></code></div>
+              <div><span>R (ULA)</span><code id="bus-r"></code></div>
+            </div>
+            <div class="segs">
+              <seven-seg id="dp-seg" digits="4" label="R (hex)" color="vermelho"></seven-seg>
+              <seven-seg id="dp-cycle" digits="4" label="Ciclo" color="azul"></seven-seg>
+            </div>
+            <h3>REGSTAT</h3>
+            <led-row id="dp-flags" bits="4" labels="N,Z,P,O" color="#39ff6a"></led-row>
+          </div>
+
+          <div class="card">
+            <h2>Registradores <small>clique para editar</small></h2>
+            <table class="regs">
+              <thead><tr><th>Reg</th><th>Hex</th><th>Dec</th><th>Binário</th></tr></thead>
+              <tbody id="regs"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer>
+      <p>
+        Projeto original em Verilog/TkGate por Rafael Rotelok e Welyngton José Vinícius Dal Prá ·
+        <a href="https://github.com/welyngton/MICO-16bits-ULA">código-fonte</a>
+      </p>
+    </footer>
+    <div id="toast" role="status" aria-live="polite"></div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

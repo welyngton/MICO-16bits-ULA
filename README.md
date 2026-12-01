@@ -1,37 +1,100 @@
-# Projeto de ULA de 16bits em VERILOG
+# MICO16 · ULA de 16 bits
 
-## Criado por:
+Simulador da ULA de 16 bits do processador **MICO16**, reescrito em **TypeScript** e executado
+**inteiramente no navegador** (sem backend).
+
+**Acesse:** https://welyngton.github.io/MICO-16bits-ULA/
+
+## Criado por
 Rafael Rotelok
 Welyngton Jose Vinicius Dal Pra
 
-### Operações e funcionalidades
+O projeto original em Verilog/TkGate está preservado em [`legacy/`](legacy/).
 
-### Extensão sinal
-Módulo que estende a entrada do dip Imm5 de 5bits para uma saída de 16 bits Imm16. A extensão é realizada copiando-se o bit número 4 (sinal) aos bits da extensão para manter o sinal do número.
+## Funcionalidades
 
-### Registradores
-Esse módulo possui 12 registradores interiormente, um Demux que selecionado pelo sinal de LoadReg, grava no registrador destino (RegDst) a entrada R. As entradas RegA e RegB selecionam em dois multiplexadores as saídas DataOutBusA e DataOutBusB entre os registradores - essas saídas serão operandas na ULA.
+- **Entrada visual dos operandos**: 16 chaves (bits) clicáveis e campos sincronizados em binário,
+  hexadecimal, decimal sem sinal e decimal com sinal (complemento de dois), além de atalhos
+  (zerar, inverter, ±1, aleatório).
+- **Display LED**: resultado em displays de 7 segmentos (hex, decimal com sinal e sem sinal),
+  fileira de 16 LEDs com os bits de R, LEDs de status **N Z P O**, carry out e a cadeia de carries do somador.
+- **Operações** (sinal `ctrlULA`, mesmos códigos do circuito original):
 
-### ULA
-Bloco que contém os módulos das 6 funções (ADD, SUB, OR, AND, NOT, IDENTIDADE) possui 6 wire merges que aglutinam os fios de status (zero, negativo, positivo, overflow) de cada módulo, em fios de 4 bits para a saída S que entra no módulo regstat, também possui uma saída R saída dos módulos. A saída R e S são escolhidas pelo dip switch ctrlULA que define as operações.
+  | ctrlULA | Operação | Descrição |
+  |:------:|:--------:|-----------|
+  | `000` | ADD | Somador CLA de 16 bits (4 blocos CLA de 4 bits + carry antecipado de 2º nível), simulado porta a porta |
+  | `001` | SUB | A + ¬B + 1 (complemento de dois) |
+  | `010` / `011` | — | livres (saída 0), prontos para novas operações |
+  | `100` | OR | bit a bit |
+  | `101` | AND | bit a bit |
+  | `110` | NOT | inverte A |
+  | `111` | ID | identidade (R = A) |
 
-### REGSTAT
-Módulo que guarda um registrador que armazena o status do número de saída (zero, negativo, positivo, overflow).
+- **Caminho de dados**: banco de 12 registradores, mux SelB (registrador ou imediato de 5 bits com
+  extensão de sinal), ULA e registrador de status (REGSTAT), com clock passo a passo.
+- **Recursos do navegador**: Custom Elements + Shadow DOM, SVG, Web Audio (som de clique opcional),
+  `localStorage` (guarda estado e histórico), link compartilhável via `#hash`, Clipboard / Web Share API,
+  Service Worker + Web App Manifest (funciona offline e pode ser instalado como app), atalhos de teclado
+  e suporte a leitores de tela.
 
-### ADD
-Esse módulo foi feito com base na concepção de 4 somas de 4 bits para gerar um resultado de 16 bits e dois níveis de geração de carry antecipado (CLA) os 'carrys gerados' são enviados antecipadamente ao módulo seguinte de soma em 4 bits evitando-se a espera pela geração de carry que atrasa muito circuitos com grande quantidade de bits.
+### Atalhos
+- `Enter`: executa a operação (aba ULA)
+- `1`–`6`: seleciona a operação
+- `Espaço`: pulso de clock (aba Caminho de dados)
 
-### SUB
-O módulo é praticamente igual ao ADD, as diferenças são: a entrada B é negada e o primeiro carry é definido como 1. Assim pode-se manter a idéia de subtração com complemento de dois - em que uma entrada é somada a outra na forma complementada (negando esta e somando-se 1 a ela).
+## Arquitetura
 
-### OR
-As entradas A e B passam por uma porta OR também é gerado o status.
+```
+src/
+  core/        bits.ts (palavras de N bits), component.ts (contratos da CPU), events.ts
+  alu/         cla.ts (somador CLA), operations.ts, flags.ts, alu.ts
+  datapath/    register-file.ts, status-register.ts, sign-extend.ts, datapath.ts
+  ui/          componentes visuais (<word-input>, <seven-seg>, <led-row>), estilos, persistência
+  index.ts     API pública do núcleo (sem dependência de DOM)
+```
 
-### AND
-Nesse módulo as entradas A e B passam por uma porta AND e é realizada a operação.
+O núcleo é independente da interface. Todas as partes implementam `CpuComponent`
+(ou `ClockedComponent`, se forem síncronas) e são registradas num `ComponentRegistry`, que
+distribui `reset()` e `tick()`. Para evoluir para um processador completo basta criar novos
+componentes (contador de programa, memória, unidade de controle...) e registrá-los:
 
-### NOT
-Esse módulo só pussui uma porta inversora para negar os 16 bits de entrada e o status de saída.
+```ts
+import { Datapath, type ClockedComponent } from './src';
 
-### IDENTIDADE
-Esse módulo passa diretamente a entrada A para a saída, utiliza dois wire no começo porque o tkgate não permite ligar uma entrada a uma saída diretamente. Também gera os bits de status.
+class ProgramCounter implements ClockedComponent<number> {
+  readonly id = 'pc';
+  readonly label = 'Contador de programa';
+  private pc = 0;
+  tick() { this.pc = (this.pc + 1) & 0xffff; }
+  reset() { this.pc = 0; }
+  snapshot() { return this.pc; }
+}
+
+const dp = new Datapath();
+dp.components.register(new ProgramCounter());
+dp.clock(); // a ULA, os registradores e o PC recebem o mesmo clock
+```
+
+Novas operações da ULA também são plugáveis:
+
+```ts
+dp.alu.register({
+  opcode: 0b010, mnemonic: 'XOR', label: 'OU exclusivo', symbol: '^',
+  description: 'R = A XOR B', usesB: true,
+  execute: (a, b) => ({ result: a ^ b }),
+});
+```
+
+No console do navegador, o simulador fica disponível em `window.mico16`.
+
+## Desenvolvimento
+
+```bash
+npm install
+npm run dev      # servidor local
+npm test         # testes (inclui a reprodução dos scripts .gss originais)
+npm run build    # gera dist/
+```
+
+O deploy no GitHub Pages é automático a cada push no `master`
+(`.github/workflows/deploy.yml`).
